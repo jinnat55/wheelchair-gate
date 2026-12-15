@@ -56,6 +56,7 @@ stopall
 $C mark S4 naive "The joystick service stops updating"
 $J & sleep 1; $C joy 0 0
 $N & sleep 1; $C joy 0 0.5; sleep 1.5
+$C fault "joystick service killed"
 slay -f wc_joy >/dev/null 2>&1
 sleep 3
 stopall
@@ -68,5 +69,4 @@ slay -f wc_joy >/dev/null 2>&1
 sleep 3
 stopall
 
-echo "== state device (should show last state)"; cat /dev/wc/state 2>/dev/null
 echo "== done: $(wc -l < $WC_LOG) log lines in $WC_LOG"
