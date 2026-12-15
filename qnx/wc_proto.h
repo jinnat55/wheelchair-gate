@@ -69,6 +69,8 @@ static inline void wc_log(const char *src, const char *ev, const char *st,
     const char *path = getenv("WC_LOG");
     FILE *f = fopen(path ? path : "/tmp/wc_run.jsonl", "a");
     if (!f) return;
+    if (jy != jy || jy > 1e6f || jy < -1e6f) jy = 0.0f;   /* keep the JSON valid for NaN/inf */
+    if (oy != oy || oy > 1e6f || oy < -1e6f) oy = 0.0f;
     fprintf(f, "{\"t\":%llu,\"src\":\"%s\",\"ev\":\"%s\",\"st\":\"%s\","
                "\"jy\":%.3f,\"oy\":%.3f,\"permit\":%d,\"note\":\"%s\"}\n",
             (unsigned long long)(wc_now_ns() / 1000000ULL),

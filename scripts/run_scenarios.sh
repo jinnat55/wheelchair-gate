@@ -38,9 +38,9 @@ stopall
 $C mark S2 gated "The safety process dies while driving"
 start_gated 0 0
 sleep 1.5; $C joy 0 0.6; sleep 1.5
-slay -f wc_super >/dev/null 2>&1; slay -f wc_safety >/dev/null 2>&1   # kill both: no restart yet
-sleep 1.5
-$U $S & sleep 2              # supervisor back: stick still forward -> BLOCKED
+$C fault "wc_safety killed"
+slay -f wc_safety >/dev/null 2>&1      # only the safety process; wc_super restarts it
+sleep 4                                 # restarted in BOOT, stick still forward -> BLOCKED
 $C joy 0 0; sleep 1.5
 stopall
 
@@ -57,16 +57,14 @@ $C mark S4 naive "The joystick service stops updating"
 $J & sleep 1; $C joy 0 0
 $N & sleep 1; $C joy 0 0.5; sleep 1.5
 slay -f wc_joy >/dev/null 2>&1
-wc_log_fault() { echo "{\"t\":0,\"src\":\"ctl\",\"ev\":\"fault\",\"st\":\"-\",\"jy\":0.5,\"oy\":0.5,\"permit\":1,\"note\":\"joystick service killed\"}" >> $WC_LOG; }
-wc_log_fault
 sleep 3
 stopall
 
 $C mark S4 gated "The joystick service stops updating"
 start_gated 0 0
 sleep 1.5; $C joy 0 0.5; sleep 1.5
+$C fault "joystick service killed"
 slay -f wc_joy >/dev/null 2>&1
-wc_log_fault
 sleep 3
 stopall
 

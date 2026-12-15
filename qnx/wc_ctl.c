@@ -3,6 +3,7 @@
  *   wc_ctl joy <x> <y>                    move the simulated stick
  *   wc_ctl rawdrive <fwd> <turn>          send a raw command to the gate (tests rejection)
  *   wc_ctl mark <scenario> <variant> <title>   write a scenario marker into the log
+ *   wc_ctl fault <note>                   write a timestamped fault marker into the log
  */
 #include "wc_proto.h"
 
@@ -15,6 +16,10 @@ int main(int argc, char **argv)
         fprintf(f, "{\"ev\":\"scenario\",\"sc\":\"%s\",\"v\":\"%s\",\"title\":\"%s\",\"t\":%llu}\n",
                 argv[2], argv[3], argv[4], (unsigned long long)(wc_now_ns() / 1000000ULL));
         fclose(f);
+        return 0;
+    }
+    if (argc >= 3 && strcmp(argv[1], "fault") == 0) {      /* wc_ctl fault <note> : timestamped fault marker */
+        wc_log("ctl", "fault", "-", 0, 0, 0, argv[2]);
         return 0;
     }
     if (argc >= 4 && strcmp(argv[1], "joy") == 0) {
