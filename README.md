@@ -90,3 +90,7 @@ docs/    codelab, Windows setup, demo script, Devpost text
 - AI coding assistants were used to write much of this code; The portable core has unit tests; the QNX programs are exercised by `scripts/run_scenarios.sh`.
 
 License: MIT.
+
+## Verified on QNX 8.0
+
+All seven programs were built with `qcc` from QNX SDP 8.0 and run on a QNX 8.0.0 x86_64 image (booted under QEMU/KVM). Raw output: `logs/qnx_run.jsonl`, `logs/qnx_uname.txt`. The demo page replays that log. The joystick and motor are simulated; this is not a medical device. No performance figures are published.

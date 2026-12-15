@@ -1,24 +1,58 @@
 {
  "segments": [
-  {"id":"intro","card":"<h1>Wheelchair Gate</h1><h2>A safety gate between a power wheelchair's joystick and its motors</h2><p class='mut'>QNX Global Hackathon &middot; Robotics &amp; Medical</p>",
-   "say":"Power wheelchair controllers must never move the chair when the user has not asked it to. Wheelchair Gate is a small safety layer, built on QNX 8.0, that enforces that rule even when other software misbehaves."},
-  {"id":"problem","card":"<h2>The real-world failure</h2><ul><li>FDA Class I recall of power wheelchair joystick controllers</li><li>Timing variations between software tasks</li><li>The power-up neutral check could be skipped</li><li>Result: unintended movement at power-up</li></ul><p class='mut'>Source: FDA recall database, 2025</p>",
-   "say":"In 2025 the FDA classified a recall of wheelchair joystick controllers as Class I, its most serious level. Timing variations between software tasks could make the controller skip its power-up neutral check, so the chair could move on its own."},
-  {"id":"arch","card":"<h2>Architecture on QNX</h2><div class='flow'>wc_joy &nbsp;&nbsp;&nbsp;(simulated stick)<br>wc_safety (state machine, 100 Hz)<br>&nbsp;&nbsp;&#8627; permit, valid for 50 ms<br>wc_drive &nbsp;(user commands)<br>&nbsp;&nbsp;&#8627; wc_motor = the only gate to the motor<br>wc_super &nbsp;(restarts wc_safety)</div>",
-   "say":"The idea is separation. Safety logic lives in its own process. It sends the motor process a permit that expires after fifty milliseconds. Without a fresh permit, the motor output is zero. A supervisor restarts the safety process if it dies."},
-  {"id":"s1","scenario":"S1","play":true,
-   "say":"Scenario one. The stick is pushed forward at power-up. On the left, a conventional single process design with its neutral check skipped drives straight into the wall. On the right, the gate stays blocked until the stick returns to neutral and stays there for half a second."},
-  {"id":"s2","scenario":"S2","play":true,
-   "say":"Scenario two. The safety process is killed while driving. Its permit expires within fifty milliseconds and the motor output drops to zero. When the supervisor restarts it, the stick is still forward, so it stays blocked."},
-  {"id":"s3","scenario":"S3","play":true,
-   "say":"Scenario three. A buggy client sends garbage: a value out of range, and not a number. The gate rejects both, even though a permit is active."},
-  {"id":"s4","scenario":"S4","play":true,
-   "say":"Scenario four. The joystick service stops updating. The conventional design keeps the last command and drives into the wall. The gate sees stale data after one hundred milliseconds, goes to fault, and stops the motor."},
-  {"id":"qnx","card":"<h2>QNX features doing the work</h2><ul><li>Message passing: MsgSend, MsgReceive, MsgReply</li><li>Bounded waits: TimerTimeout on every send</li><li>Timer pulses for the 10 ms control loop</li><li>Resource manager: cat /dev/wc/state</li><li>Fixed priorities, process isolation, posix_spawn supervision</li></ul>",
-   "say":"Every part of this relies on QNX. Message passing keeps the processes isolated. Every send has a timeout. Timer pulses drive the control loop, a resource manager exposes the live state as a file, and fixed priorities keep the safety path ahead of everything else."},
-  {"id":"honest","card":"<h2>What this is, and is not</h2><ul><li>Joystick and motor are simulated processes</li><li>Not a medical device, not certified</li><li>No performance numbers published</li><li>MIT licensed, with a step by step codelab</li></ul>",
-   "say":"To be clear: the joystick and motor are simulated, this is not a certified medical device, and we publish pass or fail results, not performance benchmarks. The code is open source, with a codelab so you can run it yourself."},
-  {"id":"outro","card":"<h1>Wheelchair Gate</h1><p>Safety that does not depend on every other process behaving.</p><p class='mut'>github.com/jinnat55/wheelchair-gate</p>",
-   "say":"Wheelchair Gate. Safety that does not depend on every other process behaving."}
+  {
+   "id": "intro",
+   "card": "<h1>Wheelchair Gate</h1><h2>A safety gate between a power wheelchair's joystick and its motors</h2><p class='mut'>QNX Global Hackathon &middot; Robotics &amp; Medical</p>",
+   "say": "Power wheelchair controllers must never move the chair when the user has not asked it to. Wheelchair Gate is a small safety layer, built on QNX 8.0, that enforces that rule even when other software misbehaves."
+  },
+  {
+   "id": "problem",
+   "card": "<h2>The real-world failure</h2><ul><li>FDA Class I recall of power wheelchair joystick controllers</li><li>Timing variations between software tasks</li><li>The power-up neutral check could be skipped</li><li>Result: unintended movement at power-up</li></ul><p class='mut'>Source: FDA recall database, 2025</p>",
+   "say": "In 2025 the FDA classified a recall of wheelchair joystick controllers as Class I, its most serious level. Timing variations between software tasks could make the controller skip its power-up neutral check, so the chair could move on its own."
+  },
+  {
+   "id": "arch",
+   "card": "<h2>Architecture on QNX</h2><div class='flow'>wc_joy &nbsp;&nbsp;&nbsp;(simulated stick)<br>wc_safety (state machine, 100 Hz)<br>&nbsp;&nbsp;&#8627; permit, valid for 50 ms<br>wc_drive &nbsp;(user commands)<br>&nbsp;&nbsp;&#8627; wc_motor = the only gate to the motor<br>wc_super &nbsp;(restarts wc_safety)</div>",
+   "say": "The idea is separation. Safety logic lives in its own process. It sends the motor process a permit that expires after fifty milliseconds. Without a fresh permit, the motor output is zero. A supervisor restarts the safety process if it dies. Everything you will see next is a replay of a real run of these programs on QNX 8.0, booted in an emulator."
+  },
+  {
+   "id": "s1",
+   "scenario": "S1",
+   "play": true,
+   "say": "Scenario one. The stick is pushed forward at power-up. On the left, a conventional single process design with its neutral check skipped drives straight into the wall. On the right, the gate stays blocked until the stick returns to neutral and stays there for half a second."
+  },
+  {
+   "id": "s2",
+   "scenario": "S2",
+   "play": true,
+   "say": "Scenario two. The safety process is killed while driving. Its permit expires within fifty milliseconds and the motor output drops to zero. The supervisor restarts it, but the stick is still forward, so it stays blocked until the stick returns to neutral."
+  },
+  {
+   "id": "s3",
+   "scenario": "S3",
+   "play": true,
+   "say": "Scenario three. A buggy client sends garbage: a value out of range, and not a number. The gate rejects both, even though a permit is active."
+  },
+  {
+   "id": "s4",
+   "scenario": "S4",
+   "play": true,
+   "say": "Scenario four. The joystick service stops updating. The conventional design keeps the last command and drives into the wall. The gate sees stale data after one hundred milliseconds, goes to fault, and stops the motor."
+  },
+  {
+   "id": "qnx",
+   "card": "<h2>QNX features doing the work</h2><ul><li>Message passing: MsgSend, MsgReceive, MsgReply</li><li>Bounded waits: TimerTimeout on every send</li><li>Timer pulses for the 10 ms control loop</li><li>Resource manager: cat /dev/wc/state</li><li>Fixed priorities, process isolation, posix_spawn supervision</li></ul>",
+   "say": "Every part of this relies on QNX. Message passing keeps the processes isolated. Every send has a timeout. Timer pulses drive the control loop, a resource manager exposes the live state as a file, and fixed priorities keep the safety path ahead of everything else."
+  },
+  {
+   "id": "honest",
+   "card": "<h2>What this is, and is not</h2><ul><li>Joystick and motor are simulated processes</li><li>Not a medical device, not certified</li><li>No performance numbers published</li><li>MIT licensed, with a step by step codelab</li></ul>",
+   "say": "To be clear: the joystick and motor are simulated, the QNX run was on an emulator, this is not a certified medical device, and we publish pass or fail results, not performance benchmarks. The code is open source, with a codelab so you can run it yourself."
+  },
+  {
+   "id": "outro",
+   "card": "<h1>Wheelchair Gate</h1><p>Safety that does not depend on every other process behaving.</p><p class='mut'>github.com/jinnat55/wheelchair-gate</p>",
+   "say": "Wheelchair Gate. Safety that does not depend on every other process behaving."
+  }
  ]
 }
