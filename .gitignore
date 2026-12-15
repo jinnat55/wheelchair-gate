@@ -1,0 +1,6 @@
+qnx/bin/
+build_video/
+node_modules/
+core/test_core
+sim/host_sim
+*.mp4

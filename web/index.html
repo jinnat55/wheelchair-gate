@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wheelchair Gate — power-up neutral check on QNX</title>
+<style>
+  :root { --bg:#0b1020; --panel:#121a33; --line:#24305a; --ink:#e8ecff; --mut:#93a0cf;
+          --ok:#37d67a; --bad:#ff5468; --warn:#ffb020; --acc:#5aa8ff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+              font:15px/1.4 system-ui,Segoe UI,Roboto,sans-serif; }
+  #app { display:grid; grid-template-rows:auto 1fr auto; height:100%; }
+  header { display:flex; gap:16px; align-items:center; padding:10px 18px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:18px; margin:0; letter-spacing:.2px; }
+  #badge { padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; border:1px solid; }
+  #badge.real { color:var(--ok); border-color:var(--ok); }
+  #badge.sim  { color:var(--warn); border-color:var(--warn); }
+  header .sp { flex:1; }
+  #scen { display:flex; gap:8px; flex-wrap:wrap; }
+  #scen button { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px;
+                 padding:7px 12px; cursor:pointer; font:inherit; }
+  #scen button.on { border-color:var(--acc); box-shadow:0 0 0 2px #5aa8ff44 inset; }
+  main { position:relative; min-height:0; }
+  canvas { width:100%; height:100%; display:block; }
+  .hud { position:absolute; top:10px; width:min(44%,560px); background:#0b1020cc; border:1px solid var(--line);
+         border-radius:14px; padding:10px 14px; backdrop-filter:blur(4px); }
+  #hudL { right:12px; top:14%; } #hudR { right:12px; top:56%; }
+  .hud h2 { margin:0 0 4px; font-size:15px; }
+  .hud .row { display:flex; gap:14px; flex-wrap:wrap; color:var(--mut); font-size:13px; }
+  .hud b { color:var(--ink); }
+  .pill { display:inline-block; padding:1px 9px; border-radius:999px; font-weight:700; font-size:12px; }
+  .st-ARMED,.st-RUN { background:#37d67a33; color:var(--ok); }
+  .st-CHECK,.st-BOOT { background:#5aa8ff33; color:var(--acc); }
+  .st-BLOCKED,.st-FAULT { background:#ff546833; color:var(--bad); }
+  #banner { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); max-width:90%;
+            background:#121a33ee; border:1px solid var(--line); border-radius:14px; padding:10px 18px;
+            font-size:17px; text-align:center; }
+  #banner .bad { color:var(--bad); font-weight:700; } #banner .ok { color:var(--ok); font-weight:700; }
+  #card { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center;
+          background:radial-gradient(ellipse at 50% 30%, #1a2550 0%, #0b1020 70%); padding:6%; }
+  #card.on { display:flex; }
+  #card .in { max-width:1000px; }
+  #card h1 { font-size:54px; margin:0 0 14px; } #card h2 { font-size:34px; margin:0 0 18px; color:var(--acc); }
+  #card p, #card li { font-size:26px; color:var(--ink); margin:8px 0; } #card ul { text-align:left; display:inline-block; list-style:none; padding:0; }
+  #card li::before { content:'▸ '; color:var(--acc); } #card .mut { color:var(--mut); font-size:20px; }
+  #card .flow { font:22px ui-monospace,Consolas,monospace; color:var(--ink); text-align:left; background:#0b1020; border:1px solid var(--line); border-radius:14px; padding:18px 26px; display:inline-block; line-height:1.7; }
+  body.film #scen, body.film footer { display:none; }
+  footer { display:grid; grid-template-columns:auto 1fr auto; gap:14px; align-items:center;
+           padding:10px 18px; border-top:1px solid var(--line); }
+  footer button { background:var(--acc); color:#04122a; border:0; border-radius:10px; padding:7px 16px; font-weight:700; cursor:pointer; }
+  #bar { position:relative; height:30px; }
+  #bar input { width:100%; margin:0; }
+  #ticks { position:absolute; left:0; right:0; top:22px; height:8px; pointer-events:none; }
+  #ticks i { position:absolute; width:2px; height:8px; background:var(--warn); }
+  #time { font-variant-numeric:tabular-nums; color:var(--mut); min-width:90px; text-align:right; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Wheelchair Gate</h1>
+    <span id="badge" class="sim">…</span>
+    <span class="sp"></span>
+    <div id="scen"></div>
+  </header>
+  <main id="stage">
+    <div class="hud" id="hudL"></div>
+    <div class="hud" id="hudR"></div>
+    <div id="banner"></div>
+    <div id="card"></div>
+  </main>
+  <footer>
+    <button id="play">Play</button>
+    <div id="bar"><input id="scrub" type="range" min="0" max="1000" value="0"><div id="ticks"></div></div>
+    <div id="time">0.00 s</div>
+  </footer>
+</div>
+
+<script src="data/sim_run.js"></script>
+<script>/* optional real run; ignore if missing */</script>
+<script src="data/qnx_run.js" onerror="void 0"></script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* ---------------- data ---------------- */
+const DATA = window.WC_DATA;                          // the last loaded file wins (qnx_run.js if present)
+const isReal = /REAL QNX/i.test(DATA.label);
+const badge = document.getElementById('badge');
+badge.textContent = isReal ? 'REAL QNX 8.0 RUN' : DATA.label;
+badge.className = isReal ? 'real' : 'sim';
+
+const TITLES = { S1:'Power-up with the stick pushed forward', S2:'Safety process dies while driving',
+                 S3:'Garbage commands from a buggy client', S4:'Joystick service stops updating' };
+const WALL = { S1:2.6, S2:99, S3:99, S4:1.4 };
+const SPEED = 1.0;                                   // metres per second at full stick (visual only)
+
+/* group events into scenario/variant runs */
+const runs = {};                                      // runs[sc][variant] = {ev:[], t0, dur}
+{
+  let cur = null;
+  for (const e of DATA.events) {
+    if (e.ev === 'scenario') { cur = (runs[e.sc] ??= {})[e.v] = { ev: [], title: e.title }; continue; }
+    if (cur) cur.ev.push(e);
+  }
+  for (const sc in runs) for (const v in runs[sc]) {
+    const r = runs[sc][v];
+    r.t0 = r.ev.length ? Math.min(...r.ev.map(e => e.t)) : 0;
+    r.ev.forEach(e => e.rt = e.t - r.t0);
+    const samples = r.ev.filter(e => e.ev === 'sample').sort((a,b)=>a.rt-b.rt);
+    r.samples = samples;
+    r.dur = samples.length ? samples[samples.length-1].rt : 1000;
+    // integrate position from sampled output
+    let x = 0, pt = 0, hit = null;
+    r.pos = samples.map(s => {
+      x += (s.oy || 0) * SPEED * (s.rt - pt) / 1000; pt = s.rt;
+      if (x >= WALL[sc]) { x = WALL[sc]; hit ??= s.rt; }
+      return { rt: s.rt, x, s };
+    });
+    r.hit = hit;
+  }
+}
+const SCS = Object.keys(runs).filter(k => runs[k].gated).sort();
+let sc = SCS[0] || 'S1';
+
+/* ---------------- 3D scene ---------------- */
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1020);
+scene.fog = new THREE.Fog(0x0b1020, 14, 34);
+const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+scene.add(new THREE.HemisphereLight(0xbcd2ff, 0x1a2140, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-4, 9, 5); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left:-9, right:9, top:9, bottom:-9 }); scene.add(sun);
+
+const floorMat = new THREE.MeshStandardMaterial({ color:0x18203f, roughness:.55, metalness:.2 });
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), floorMat);
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(40, 40, 0x30407a, 0x1d2a55); grid.position.y = .003; scene.add(grid);
+
+function makeChair(color) {
+  const g = new THREE.Group();
+  const m = (c, r=.4, me=.3) => new THREE.MeshStandardMaterial({ color:c, roughness:r, metalness:me });
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(.55, .1, .5), m(color)); seat.position.set(0, .5, 0); g.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(.08, .55, .5), m(color)); back.position.set(-.24, .8, 0); g.add(back);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(.8, .18, .5), m(0x2a2f45, .6)); base.position.set(0, .25, 0); g.add(base);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(.3, .05, .06), m(0x2a2f45)); arm.position.set(.15, .72, .3); g.add(arm);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(.015, .015, .09), m(0xdddddd)); stick.position.set(.3, .78, .3); g.add(stick);
+  for (const sx of [-.28, .28]) for (const sz of [-.3, .3]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(sx < 0 ? .2 : .13, sx < 0 ? .2 : .13, .08, 24), m(0x0a0c14, .9, 0));
+    w.rotation.x = Math.PI/2; w.position.set(sx, sx < 0 ? .2 : .13, sz); g.add(w);
+  }
+  const rider = new THREE.Mesh(new THREE.CapsuleGeometry(.14, .35, 4, 12), m(0x8ea0d0, .8, 0));
+  rider.position.set(-.05, .95, 0); g.add(rider);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.11, 16, 12), m(0xe8c9a0, .8, 0)); head.position.set(-.05, 1.35, 0); g.add(head);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+  return g;
+}
+const LANE_Z = { naive: -1.9, gated: 1.9 };
+const chairs = { naive: makeChair(0xff6b7d), gated: makeChair(0x37d67a) };
+const walls = {}, lights = {};
+for (const v of ['naive', 'gated']) {
+  scene.add(chairs[v]); chairs[v].position.z = LANE_Z[v];
+  const lane = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.2),
+    new THREE.MeshStandardMaterial({ color: v === 'naive' ? 0x2b1a2a : 0x14302a, roughness:.7 }));
+  lane.rotation.x = -Math.PI/2; lane.position.set(3.2, .004, LANE_Z[v]); lane.receiveShadow = true; scene.add(lane);
+  const w = new THREE.Mesh(new THREE.BoxGeometry(.2, 1.4, 3.0),
+    new THREE.MeshStandardMaterial({ color:0xc9d4ff, roughness:.5, metalness:.1 }));
+  w.castShadow = w.receiveShadow = true; w.position.z = LANE_Z[v]; scene.add(w); walls[v] = w;
+  const L = new THREE.Mesh(new THREE.SphereGeometry(.12, 16, 12), new THREE.MeshBasicMaterial({ color:0x37d67a }));
+  L.position.set(0, 1.7, LANE_Z[v]); scene.add(L); lights[v] = L;
+  chairs[v].add(L); L.position.set(-.05, 1.75, 0);
+}
+function frame() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); cam.aspect = w / h;
+  cam.position.set(3.2, 8.6, 2.6); cam.lookAt(3.2, 0, 0.1); cam.updateProjectionMatrix();
+}
+addEventListener('resize', frame); frame();
+
+/* ---------------- UI ---------------- */
+const scenBox = document.getElementById('scen');
+function buildScenButtons() {
+  scenBox.innerHTML = '';
+  for (const k of SCS) {
+    const b = document.createElement('button'); b.textContent = `${k} · ${runs[k].gated.title || TITLES[k] || k}`;
+    if (k === sc) b.className = 'on';
+    b.onclick = () => { sc = k; tNow = 0; buildScenButtons(); setupScenario(); };
+    scenBox.appendChild(b);
+  }
+}
+const scrub = document.getElementById('scrub'), tm = document.getElementById('time');
+const ticks = document.getElementById('ticks'), banner = document.getElementById('banner');
+const hudL = document.getElementById('hudL'), hudR = document.getElementById('hudR');
+let tNow = 0, playing = false, dur = 1000;
+
+function setupScenario() {
+  const g = runs[sc].gated, n = runs[sc].naive;
+  dur = Math.max(g.dur, n ? n.dur : 0);
+  walls.naive.position.x = n ? WALL[sc] + .25 : 99; walls.gated.position.x = WALL[sc] < 50 ? WALL[sc] + .25 : 99;
+  walls.naive.visible = walls.gated.visible = WALL[sc] < 50;
+  chairs.naive.visible = !!n;
+  ticks.innerHTML = '';
+  for (const e of g.ev.filter(e => ['fault','reject','permit_lost','permit_expired','state'].includes(e.ev) && e.st !== 'CHECK')) {
+    const i = document.createElement('i'); i.style.left = (e.rt / dur * 100) + '%'; ticks.appendChild(i);
+  }
+  update(0);
+}
+function at(run, t) {                                   // latest position/sample at time t
+  if (!run) return null;
+  let best = run.pos[0];
+  for (const p of run.pos) { if (p.rt <= t) best = p; else break; }
+  return best;
+}
+function hud(el, title, kind, run, t) {
+  if (!run) { el.innerHTML = `<h2>${title}</h2><div class="row">not recorded</div>`; return; }
+  const p = at(run, t); const s = p.s; const crashed = run.hit != null && t >= run.hit;
+  el.innerHTML = `<h2>${title}</h2>
+    <div class="row"><span>state <span class="pill st-${s.st}">${s.st}</span></span>
+    <span>stick <b>${(s.jy||0).toFixed(2)}</b></span>
+    <span>motor out <b>${(s.oy||0).toFixed(2)}</b></span>
+    ${kind === 'gated' ? `<span>permit <b>${s.permit ? 'yes' : 'no'}</b></span>` : ''}
+    ${crashed ? '<span class="pill st-FAULT">HIT WALL</span>' : ''}</div>`;
+}
+function update(t) {
+  tNow = Math.max(0, Math.min(dur, t));
+  const g = runs[sc].gated, n = runs[sc].naive;
+  for (const [v, r] of [['naive', n], ['gated', g]]) {
+    if (!r) continue;
+    const p = at(r, tNow);
+    chairs[v].position.x = p.x;
+    const bad = (v === 'naive' && r.hit != null && tNow >= r.hit) || (p.s.oy || 0) > 0 && v === 'naive' && sc === 'S1' && tNow < 3000 || false;
+    lights[v].material.color.set(v === 'gated' ? (p.s.permit ? 0x37d67a : 0xff5468) : ((p.s.oy || 0) > 0 ? 0xffb020 : 0x93a0cf));
+    chairs[v].rotation.y = 0;
+  }
+  hud(hudL, 'Conventional single-process design (modelled)', 'naive', n, tNow);
+  hud(hudR, 'Wheelchair Gate on QNX', 'gated', g, tNow);
+  banner.innerHTML = bannerText(tNow);
+  scrub.value = dur ? tNow / dur * 1000 : 0; tm.textContent = (tNow / 1000).toFixed(2) + ' s';
+  renderer.render(scene, cam);
+}
+function bannerText(t) {
+  const g = runs[sc].gated, n = runs[sc].naive, gp = at(g, t), np = at(n, t);
+  switch (sc) {
+    case 'S1':
+      if (n && n.hit != null && t >= n.hit) return `<span class="bad">Conventional design: moved at power-up and hit the wall.</span>`;
+      if (gp.s.st === 'BLOCKED') return `Stick is pushed at power-up. <span class="ok">Gate stays closed: BLOCKED.</span>`;
+      if (gp.s.st === 'CHECK') return `Stick back to neutral. Waiting 500 ms before arming…`;
+      if (gp.s.st === 'ARMED') return `<span class="ok">Neutral confirmed — movement permitted.</span>`;
+      return '';
+    case 'S2':
+      return gp.s.permit ? `Driving normally.` : (t > 2900 ? `<span class="ok">Safety process died: permit expired in ≤50 ms, motor output 0.</span>` : `Starting up…`);
+    case 'S3':
+      return t > 2900 ? `<span class="ok">Out-of-range and NaN commands were rejected by the gate.</span>` : `Driving normally.`;
+    case 'S4':
+      if (n && n.hit != null && t >= n.hit) return `<span class="bad">Conventional design kept the last command and hit the wall.</span>`;
+      if (gp.s.st === 'FAULT') return `<span class="ok">Joystick data went stale: FAULT, motor stopped.</span>`;
+      return t > 2900 ? `<span class="bad">Joystick service stopped…</span>` : `Driving normally.`;
+  }
+  return '';
+}
+scrub.oninput = () => { playing = false; playBtn.textContent = 'Play'; update(scrub.value / 1000 * dur); };
+const playBtn = document.getElementById('play');
+playBtn.onclick = () => { if (tNow >= dur) tNow = 0; playing = !playing; playBtn.textContent = playing ? 'Pause' : 'Play'; last = performance.now(); };
+let last = 0;
+function loop(now) {
+  if (playing) { update(tNow + (now - last)); last = now; if (tNow >= dur) { playing = false; playBtn.textContent = 'Play'; } }
+  requestAnimationFrame(loop);
+}
+buildScenButtons(); setupScenario(); requestAnimationFrame(loop);
+
+/* hooks for filming / testing */
+window.__wc = { card(h) { const c=document.getElementById('card'); if(h){c.innerHTML='<div class="in">'+h+'</div>'; c.classList.add('on');} else c.classList.remove('on'); }, film(on){ document.body.classList.toggle('film',on); frame(); }, setScenario(k) { sc = k; buildScenButtons(); setupScenario(); }, setT: update, dur: () => dur, scenarios: () => SCS };
+</script>
+</body>
+</html>
