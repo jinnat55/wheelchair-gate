@@ -4,3 +4,5 @@ node_modules/
 core/test_core
 sim/host_sim
 *.mp4
+qnx-setup-*.run
+*.run
